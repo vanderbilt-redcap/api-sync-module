@@ -51,6 +51,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			// This automatically associates all log statements with this project.
 			$_GET['pid'] = $localProjectId;
 			$this->deepLogging = $this->getCachedProjectSetting('deep-error-reporting');
+			$this->adminEmailMessage = '';
 
 			$this->settingPrefix = substr($cronName, 0, -1); // remove the 's'
 
@@ -61,6 +62,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			} else {
 				throw new Exception("Unsupported cron name: $cronName");
 			}
+			$this->sendDeepLoggingEmail();
 		}
 
 		// Put the pid back the way it was before this cron job (likely doesn't matter, but wanted to be safe)
@@ -706,6 +708,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			$message .= "  If this message persists longer than an approximate $fixDayRange day cutoff, older changes will be skipped to conserve server resources.  This cutoff is not possible to predict precisely since it is dependent on actual cron run times for this and other modules.  If the cutoff is reached, a full sync (or manual export/import) will be required to ensure all older changes were synced.  If this message persists longer than " . self::MAX_LOG_QUERY_PERIOD . " days, please disable this sync to prevent unnecessary server resource consumption.";
 		}
 
+		$this->sendDeepLoggingEmail();
 		$this->sendErrorEmail($message);
 	}
 
@@ -740,6 +743,36 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			"REDCap API Sync Module Error",
 			$message
 		);
+	}
+
+	private function sendDeepLoggingEmail() {
+		if ($this->adminEmailMessage != "") {
+			$url = $this->getUrl('api-sync.php');
+			$message = "These are the deep logs from <a href='$url'>$url</a>. They are not necessarily errors, but just the results of the latest attempt at importing/exporting.";
+			$message .= "<br/><br/>>" . $this->adminEmailMessage;
+
+			$usernames = explode(",", $this->getProjectSetting('deep-error-reporting'));
+			$emails = [];
+			if (!empty($usernames)) {
+				foreach ($usernames as $username) {
+					if (!empty($username)) {
+						$emails[] = $this->getUser($this->framework->escape($username))->getEmail();
+					}
+				}
+			}
+
+			if (!empty($emails)) {
+				global $homepage_contact_email;
+
+				REDCap::email(
+					implode(', ', $emails),
+					$homepage_contact_email,
+					"Extensive Logs for REDCap API Sync Module",
+					$message
+				);
+			}
+            error_log("Tried to send emails with a message of: $message");
+		}
 	}
 
 	private function isTimeToRunExports() {
@@ -1494,6 +1527,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 
 		$tries = 0;
 		$sleepTime = 60;
+		$errorList = [];
+		if ($this->deepLogging) {
+			$this->adminEmailMessage .= "Attempted to perform an export to $url.";
+		}
 		while ($tries < 7) {
 			$output = curl_exec($ch);
 
@@ -1509,9 +1546,13 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 				 * These are most often cause by temporary network issues.
 				 * Wait and try again.
 				 */
+				$errorList[] = $errorNumber. ': ' .curl_strerror($errorNumber);
 				sleep($sleepTime);
 				$sleepTime *= 2;
 			} else {
+				if ($errorNumber === 0) {
+					$errorList[] = $errorNumber. ': ' .curl_strerror($errorNumber);
+				}
 				/**
 				 * Either the request succeeded, or there was some other type of error.
 				 * Either way, don't retry
@@ -1522,6 +1563,9 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			$tries++;
 		}
 
+		if (!empty($errorList)) {
+			$this->adminEmailMessage .= 'The following errors occurred: <ul><li>' .implode('</li><li>', $errorList). '</li></ul>';
+		}
 		$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 		$headerSize = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
 		$error = curl_error($ch);
