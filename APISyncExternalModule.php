@@ -771,7 +771,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 					$message
 				);
 			}
-            error_log("Tried to send emails with a message of: $message");
+			error_log("Tried to send emails with a message of: $message");
 		}
 	}
 
