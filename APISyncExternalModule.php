@@ -1400,8 +1400,8 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 
 			$results = $this->adjustSaveResults($results);
 			if ($this->deepLogging) {
-				$this->adminEmailMessage .= "Attempting to save chunk: ".json_encode($chunk, JSON_PRETTY_PRINT)."<br/>
-                The results were: ".json_encode($results, JSON_PRETTY_PRINT)."<br/>";
+				$this->adminEmailMessage .= "<strong>Attempting to save chunk:</strong> ".json_encode($chunk, JSON_PRETTY_PRINT)."<br/>
+                <strong>The results were:</strong> ".json_encode($results, JSON_PRETTY_PRINT)."<br/>";
 			}
 			$logParams = [
 				'details' => json_encode($results, JSON_PRETTY_PRINT)
@@ -1531,7 +1531,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		if ($this->deepLogging) {
             $emailData = $data;
             unset($emailData['token']);
-			$this->adminEmailMessage .= "Attempted to perform an export to $url.<br/>
+			$this->adminEmailMessage .= "<strong>Attempted to perform an export to $url.</strong><br/>
             Sent the following data: ".json_encode($emailData)."<br/>";
 		}
 		while ($tries < 7) {
@@ -1567,7 +1567,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		}
 
 		if (!empty($errorList)) {
-			$this->adminEmailMessage .= 'The following errors occurred: <ul><li>' .implode('</li><li>', $errorList). '</li></ul><br/>';
+			$this->adminEmailMessage .= '<strong>The following errors occurred:</strong><ul><li>' .implode('</li><li>', $errorList). '</li></ul><br/>';
 		}
 		$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 		$headerSize = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
