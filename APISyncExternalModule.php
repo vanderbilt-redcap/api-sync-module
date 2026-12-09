@@ -1529,7 +1529,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		$sleepTime = 60;
 		$errorList = [];
 		if ($this->deepLogging) {
-			$this->adminEmailMessage .= "Attempted to perform an export to $url.<br/>";
+            $emailData = $data;
+            unset($emailData['token']);
+			$this->adminEmailMessage .= "Attempted to perform an export to $url.<br/>
+            Sent the following data: ".json_encode($emailData)."<br/>";
 		}
 		while ($tries < 7) {
 			$output = curl_exec($ch);
