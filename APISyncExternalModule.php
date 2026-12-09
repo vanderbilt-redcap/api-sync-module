@@ -1400,7 +1400,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 
 			$results = $this->adjustSaveResults($results);
 			if ($this->deepLogging) {
-				$this->adminEmailMessage .= "Attempting to save chunk: ".json_encode($chunk, JSON_PRETTY_PRINT)."\n
+				$this->adminEmailMessage .= "Attempting to save chunk: ".json_encode($chunk, JSON_PRETTY_PRINT)."<br/>
                 The results were: ".json_encode($results, JSON_PRETTY_PRINT)."\n";
 			}
 			$logParams = [
