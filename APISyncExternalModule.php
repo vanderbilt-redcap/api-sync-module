@@ -751,12 +751,12 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			$message = "These are the deep logs from <a href='$url'>$url</a>. They are not necessarily errors, but just the results of the latest attempt at importing/exporting.";
 			$message .= "<br/><br/>>" . $this->adminEmailMessage;
 
-			$usernames = explode(",", $this->getProjectSetting('deep-error-reporting'));
+			$settingEmails = explode(",", $this->getProjectSetting('deep-error-reporting'));
 			$emails = [];
-			if (!empty($usernames)) {
-				foreach ($usernames as $username) {
-					if (!empty($username)) {
-						$emails[] = $this->getUser($this->framework->escape($username))->getEmail();
+			if (!empty($settingEmails)) {
+				foreach ($settingEmails as $settingEmail) {
+					if (!empty($settingEmail) && filter_var($settingEmail, FILTER_VALIDATE_EMAIL)) {
+						$emails[] = $settingEmail;
 					}
 				}
 			}
@@ -1529,7 +1529,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		$sleepTime = 60;
 		$errorList = [];
 		if ($this->deepLogging) {
-			$this->adminEmailMessage .= "Attempted to perform an export to $url.";
+			$this->adminEmailMessage .= "Attempted to perform an export to $url.<br/>";
 		}
 		while ($tries < 7) {
 			$output = curl_exec($ch);
@@ -1550,7 +1550,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 				sleep($sleepTime);
 				$sleepTime *= 2;
 			} else {
-				if ($errorNumber === 0) {
+				if ($errorNumber !== 0) {
 					$errorList[] = $errorNumber. ': ' .curl_strerror($errorNumber);
 				}
 				/**
@@ -1564,7 +1564,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		}
 
 		if (!empty($errorList)) {
-			$this->adminEmailMessage .= 'The following errors occurred: <ul><li>' .implode('</li><li>', $errorList). '</li></ul>';
+			$this->adminEmailMessage .= 'The following errors occurred: <ul><li>' .implode('</li><li>', $errorList). '</li></ul><br/>';
 		}
 		$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 		$headerSize = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
