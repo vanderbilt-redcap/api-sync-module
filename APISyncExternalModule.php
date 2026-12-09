@@ -1531,7 +1531,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		if ($this->deepLogging) {
             $emailData = $data;
             unset($emailData['token']);
-			$this->adminEmailMessage .= "<strong>Attempted to perform an export to $url.</strong><br/>
+			$this->adminEmailMessage .= "<strong>Attempted to perform an ".($data['action'] ?? "api request")." to $url.</strong><br/>
             Sent the following data: ".json_encode($emailData)."<br/>";
 		}
 		while ($tries < 7) {
