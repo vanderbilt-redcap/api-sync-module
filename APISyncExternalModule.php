@@ -33,6 +33,8 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 	private $settingPrefix;
 	private $cachedSettings;
 	private $allFieldNames = [];
+	private $adminEmailMessage = "";
+	private $deepLogging = false;
 
 	public function cron($cronInfo) {
 		/**
@@ -48,6 +50,8 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		foreach ($this->framework->getProjectsWithModuleEnabled() as $localProjectId) {
 			// This automatically associates all log statements with this project.
 			$_GET['pid'] = $localProjectId;
+			$this->deepLogging = $this->getCachedProjectSetting('deep-error-reporting');
+			$this->adminEmailMessage = '';
 
 			$this->settingPrefix = substr($cronName, 0, -1); // remove the 's'
 
@@ -58,6 +62,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			} else {
 				throw new Exception("Unsupported cron name: $cronName");
 			}
+			$this->sendDeepLoggingEmail();
 		}
 
 		// Put the pid back the way it was before this cron job (likely doesn't matter, but wanted to be safe)
@@ -93,6 +98,9 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			$firstProject['export-api-key'] ?? null,
 			$firstProject['export-project-name'] ?? null
 		])) {
+			$this->removeProjectSetting('export-now');
+			$this->removeProjectSetting('export-all-records');
+			$this->removeProjectSetting('export-progress');
 			return;
 		}
 
@@ -549,6 +557,9 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 					$args['records'] = $data;
 				}
 
+				if ($this->getCachedProjectSetting('log-requests')) {
+					$this->logDetails('Exporting the following arguments with the API', json_encode($args, JSON_PRETTY_PRINT));
+				}
 				$results = $this->apiRequest($url, $apiKey, $args);
 				if (($type === self::UPDATE) && ($project['export-files'] ?? false)) {
 					# import is from the perspective of the remote server
@@ -697,6 +708,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			$message .= "  If this message persists longer than an approximate $fixDayRange day cutoff, older changes will be skipped to conserve server resources.  This cutoff is not possible to predict precisely since it is dependent on actual cron run times for this and other modules.  If the cutoff is reached, a full sync (or manual export/import) will be required to ensure all older changes were synced.  If this message persists longer than " . self::MAX_LOG_QUERY_PERIOD . " days, please disable this sync to prevent unnecessary server resource consumption.";
 		}
 
+		$this->sendDeepLoggingEmail();
 		$this->sendErrorEmail($message);
 	}
 
@@ -731,6 +743,36 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			"REDCap API Sync Module Error",
 			$message
 		);
+	}
+
+	private function sendDeepLoggingEmail() {
+		if ($this->adminEmailMessage != "") {
+			$url = $this->getUrl('api-sync.php');
+			$message = "These are the deep logs from <a href='$url'>$url</a>. They are not necessarily errors, but just the results of the latest attempt at importing/exporting.";
+			$message .= "<br/><br/>>" . $this->adminEmailMessage;
+
+			$settingEmails = explode(",", $this->getProjectSetting('deep-error-reporting'));
+			$emails = [];
+			if (!empty($settingEmails)) {
+				foreach ($settingEmails as $settingEmail) {
+					if (!empty($settingEmail) && filter_var($settingEmail, FILTER_VALIDATE_EMAIL)) {
+						$emails[] = $settingEmail;
+					}
+				}
+			}
+
+			if (!empty($emails)) {
+				global $homepage_contact_email;
+
+				REDCap::email(
+					implode(', ', $emails),
+					$homepage_contact_email,
+					"Extensive Logs for REDCap API Sync Module",
+					$message
+				);
+			}
+			error_log("Tried to send emails with a message of: $message");
+		}
 	}
 
 	private function isTimeToRunExports() {
@@ -1088,9 +1130,9 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 							"overwriteBehavior" => "overwrite",
 							"skipFileUploadFields" => false      // must be set - REDCap's default is TRUE
 						];
-						error_log("Uploading ".json_encode($params));
+						$this->log("Uploading ".json_encode($params));
 						$feedback = \REDCap::saveData($params);
-						error_log("Got feedback: ".json_encode($feedback));
+						$this->log("Got feedback: ".json_encode($feedback));
 						if (!empty($feedback['errors'] ?? [])) {
 							throw new \Exception("Could not delete $fileFieldName in Record $recordId! ".implode("<br/>\n", $feedback['errors']));
 						} else {
@@ -1331,7 +1373,12 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			$batchNumber = $i + 1;
 			$batchText = $batchTextPrefix . ", sub-batch $batchNumber of $batchCount";
 
+			if ($this->getCachedProjectSetting('log-requests')) {
+				$this->logDetails('Attempting to save data on import', json_encode($chunk, JSON_PRETTY_PRINT));
+			}
+
 			$this->log("Importing $batchText (and overwriting matching local records)");
+
 			$results = \REDCap::saveData(
 				(int)$this->getProjectId(),
 				'json-array',
@@ -1352,6 +1399,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			);
 
 			$results = $this->adjustSaveResults($results);
+			if ($this->deepLogging) {
+				$this->adminEmailMessage .= "<strong>Attempting to save chunk:</strong> ".json_encode($chunk, JSON_PRETTY_PRINT)."<br/>
+                <strong>The results were:</strong> ".json_encode($results, JSON_PRETTY_PRINT)."<br/>";
+			}
 			$logParams = [
 				'details' => json_encode($results, JSON_PRETTY_PRINT)
 			];
@@ -1476,6 +1527,13 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 
 		$tries = 0;
 		$sleepTime = 60;
+		$errorList = [];
+		if ($this->deepLogging) {
+            $emailData = $data;
+            unset($emailData['token']);
+			$this->adminEmailMessage .= "<strong>Attempted to perform an ".($data['action'] ?? "api request")." to $url.</strong><br/>
+            Sent the following data: ".json_encode($emailData)."<br/>";
+		}
 		while ($tries < 7) {
 			$output = curl_exec($ch);
 
@@ -1491,9 +1549,13 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 				 * These are most often cause by temporary network issues.
 				 * Wait and try again.
 				 */
+				$errorList[] = $errorNumber. ': ' .curl_strerror($errorNumber);
 				sleep($sleepTime);
 				$sleepTime *= 2;
 			} else {
+				if ($errorNumber !== 0) {
+					$errorList[] = $errorNumber. ': ' .curl_strerror($errorNumber);
+				}
 				/**
 				 * Either the request succeeded, or there was some other type of error.
 				 * Either way, don't retry
@@ -1504,6 +1566,9 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			$tries++;
 		}
 
+		if (!empty($errorList)) {
+			$this->adminEmailMessage .= '<strong>The following errors occurred:</strong><ul><li>' .implode('</li><li>', $errorList). '</li></ul><br/>';
+		}
 		$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 		$headerSize = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
 		$error = curl_error($ch);
@@ -1973,7 +2038,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 
 	public function getCachedProjectSetting($key) {
 		if (!isset($this->cachedSettings[$key])) {
-			$this->cacheProjectSetting($key, $this->getProjectSetting($key));
+			$this->cacheProjectSetting($key, $this->getProjectSetting($key, $this->getProjectId()));
 		}
 
 		return $this->cachedSettings[$key];
