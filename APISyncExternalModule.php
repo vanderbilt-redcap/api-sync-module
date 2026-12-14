@@ -1243,6 +1243,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			$formNamesByField[$fieldName] = $field['form_name'];
 		}
 
+        if ($this->deepLogging) {
+            $this->adminEmailMessage .= "Preparing the following data:<br/>
+                ".json_encode($data)."<br/>";
+        }
 		$newData = [];
 		foreach ($data as &$instance) {
 			if ($prefix) {
@@ -1282,6 +1286,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		$type = $project[$this->getPrefixedSettingName('field-list-type')];
 		$fieldList = $project[$this->getPrefixedSettingName('field-list')];
 
+        if ($this->deepLogging) {
+            $this->adminEmailMessage .= "Field list for $type:<br/>
+                ".json_encode($fieldList)."<br/>";
+        }
 		if (empty($type)) {
 			$type = $this->getCachedProjectSetting($this->getPrefixedSettingName('field-list-type-all'));
 			$fieldList = $this->getCachedProjectSetting($this->getPrefixedSettingName('field-list-all'));
@@ -1314,6 +1322,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 				unset($instance[$field]);
 			}
 		}
+        if ($this->deepLogging) {
+            $this->adminEmailMessage .= "After filters field list for $type:<br/>
+                ".json_encode($instance)."<br/>";
+        }
 	}
 
 	private function getREDCapIdentifierFields() {
