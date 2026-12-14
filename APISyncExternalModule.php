@@ -644,6 +644,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		$syncNow = $this->getProjectSetting('sync-now');
 		$this->removeProjectSetting('sync-now');
 
+        if ($this->deepLogging) {
+            $this->adminEmailMessage .= "<strong>Checking on existing import progress:</strong><br/>
+                ".json_encode($this->getImportProgress())."<br/>";
+        }
 		foreach ($servers as $server) {
 			if (
 				$syncNow
@@ -661,6 +665,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		}
 
 		try {
+            if ($this->deepLogging) {
+                $this->adminEmailMessage .= "<strong>About to import next batch to ".$progress->getCurrentServerUrl().":</strong><br/>
+                ".json_encode($progress->getCurrentProject())."<br/>";
+            }
 			$this->importNextBatch($progress);
 		} catch (Exception $e) {
 			$this->handleException($e);
@@ -946,7 +954,9 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			'records' => $batch
 		]);
         if ($this->deepLogging) {
-            $this->adminEmailMessage .= "Project for this is ".json_encode($project)."<br/>";
+            $logProject = $project;
+            unset($project['api-key']);
+            $this->adminEmailMessage .= "<strong>Project for this is ".json_encode($project)."</strong><br/>";
         }
 		$response = $this->prepareData($project, $response, $recordIdFieldName);
 
@@ -1246,7 +1256,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		}
 
         if ($this->deepLogging) {
-            $this->adminEmailMessage .= "Preparing the following data:<br/>
+            $this->adminEmailMessage .= "<strong>Preparing the following data:</strong><br/>
                 ".json_encode($data)."<br/>";
         }
 		$newData = [];
@@ -1289,7 +1299,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		$fieldList = $project[$this->getPrefixedSettingName('field-list')];
 
         if ($this->deepLogging) {
-            $this->adminEmailMessage .= "Field list for $type from ".$this->getPrefixedSettingName('field-list-type')." and ".$this->getPrefixedSettingName('field-list').":<br/>
+            $this->adminEmailMessage .= "<strong>Field list for $type from ".$this->getPrefixedSettingName('field-list-type')." and ".$this->getPrefixedSettingName('field-list')."</strong>:<br/>
                 ".json_encode($fieldList)."<br/>";
         }
 		if (empty($type)) {
@@ -1325,7 +1335,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			}
 		}
         if ($this->deepLogging) {
-            $this->adminEmailMessage .= "After filters field list for $type:<br/>
+            $this->adminEmailMessage .= "<strong>After filters field list for $type:</strong><br/>
                 ".json_encode($instance)."<br/>";
         }
 	}
