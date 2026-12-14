@@ -665,6 +665,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		}
 
 		try {
+            if ($this->deepLogging) {
+                $this->adminEmailMessage .= "<strong>About to import next batch to ".$progress->getCurrentServerUrl().":</strong><br/>
+                ".json_encode($progress->getCurrentProject())."<br/>";
+            }
 			$this->importNextBatch($progress);
 		} catch (Exception $e) {
 			$this->handleException($e);
