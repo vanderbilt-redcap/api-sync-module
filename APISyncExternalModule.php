@@ -945,7 +945,9 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			'format' => 'json',
 			'records' => $batch
 		]);
-
+        if ($this->deepLogging) {
+            $this->adminEmailMessage .= "Project for this is ".json_encode($project)."<br/>";
+        }
 		$response = $this->prepareData($project, $response, $recordIdFieldName);
 
 		$stopEarly = $this->importBatch($project, $batchText, $batchSize, $response, $progress);
@@ -1287,7 +1289,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		$fieldList = $project[$this->getPrefixedSettingName('field-list')];
 
         if ($this->deepLogging) {
-            $this->adminEmailMessage .= "Field list for $type:<br/>
+            $this->adminEmailMessage .= "Field list for $type from ".$this->getPrefixedSettingName('field-list-type')." and ".$this->getPrefixedSettingName('field-list').":<br/>
                 ".json_encode($fieldList)."<br/>";
         }
 		if (empty($type)) {
