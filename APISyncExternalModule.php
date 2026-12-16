@@ -682,6 +682,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		$syncNow = $this->getProjectSetting('sync-now');
 		$this->removeProjectSetting('sync-now');
 
+        if ($this->deepLogging && $this->getImportProgress() !== null) {
+            $this->adminEmailMessage .= "<strong>Checking on existing import progress:</strong><br/>
+                ".json_encode($this->getImportProgress())."<br/>";
+        }
 		foreach ($servers as $server) {
 			if (
 				$syncNow
@@ -699,6 +703,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		}
 
 		try {
+            if ($this->deepLogging && $progress->getCurrentServerUrl() != '') {
+                $this->adminEmailMessage .= "<strong>About to import next batch to ".$progress->getCurrentServerUrl().":</strong><br/>
+                ".json_encode($progress->getCurrentProject())."<br/>";
+            }
 			$this->importNextBatch($progress);
 		} catch (Exception $e) {
 			$this->handleException($e);
@@ -789,12 +797,12 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			$message = "These are the deep logs from <a href='$url'>$url</a>. They are not necessarily errors, but just the results of the latest attempt at importing/exporting.";
 			$message .= "<br/><br/>>" . $this->adminEmailMessage;
 
-			$usernames = explode(",", $this->getProjectSetting('deep-error-reporting'));
+			$settingEmails = explode(",", $this->getProjectSetting('deep-error-reporting'));
 			$emails = [];
-			if (!empty($usernames)) {
-				foreach ($usernames as $username) {
-					if (!empty($username)) {
-						$emails[] = $this->getUser($this->framework->escape($username))->getEmail();
+			if (!empty($settingEmails)) {
+				foreach ($settingEmails as $settingEmail) {
+					if (!empty($settingEmail) && filter_var($settingEmail, FILTER_VALIDATE_EMAIL)) {
+						$emails[] = $settingEmail;
 					}
 				}
 			}
@@ -983,7 +991,11 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			'format' => 'json',
 			'records' => $batch
 		]);
-
+        if ($this->deepLogging) {
+            $logProject = $project;
+            unset($logProject['api-key']);
+            $this->adminEmailMessage .= "<strong>Project for this is ".json_encode($logProject)."</strong><br/>";
+        }
 		$response = $this->prepareData($project, $response, $recordIdFieldName);
 
 		$stopEarly = $this->importBatch($project, $batchText, $batchSize, $response, $progress);
@@ -1282,6 +1294,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			$formNamesByField[$fieldName] = $field['form_name'];
 		}
 
+        if ($this->deepLogging) {
+            $this->adminEmailMessage .= "<strong>Preparing the following data:</strong><br/>
+                ".json_encode($data)."<br/>";
+        }
 		$newData = [];
 		foreach ($data as &$instance) {
 			if ($prefix) {
@@ -1321,6 +1337,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		$type = $project[$this->getPrefixedSettingName('field-list-type')];
 		$fieldList = $project[$this->getPrefixedSettingName('field-list')];
 
+        if ($this->deepLogging) {
+            $this->adminEmailMessage .= "<strong>Field list for $type from ".$this->getPrefixedSettingName('field-list-type')." and ".$this->getPrefixedSettingName('field-list')."</strong>:<br/>
+                ".json_encode($fieldList)."<br/>";
+        }
 		if (empty($type)) {
 			$type = $this->getCachedProjectSetting($this->getPrefixedSettingName('field-list-type-all'));
 			$fieldList = $this->getCachedProjectSetting($this->getPrefixedSettingName('field-list-all'));
@@ -1353,6 +1373,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 				unset($instance[$field]);
 			}
 		}
+        if ($this->deepLogging) {
+            $this->adminEmailMessage .= "<strong>After filters field list for $type:</strong><br/>
+                ".json_encode($instance)."<br/>";
+        }
 	}
 
 	private function getREDCapIdentifierFields() {
@@ -1439,8 +1463,8 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 
 			$results = $this->adjustSaveResults($results);
 			if ($this->deepLogging) {
-				$this->adminEmailMessage .= "Attempting to save chunk: ".json_encode($chunk, JSON_PRETTY_PRINT)."\n
-                The results were: ".json_encode($results, JSON_PRETTY_PRINT)."\n";
+				$this->adminEmailMessage .= "<strong>Attempting to save chunk:</strong> ".json_encode($chunk, JSON_PRETTY_PRINT)."<br/>
+                <strong>The results were:</strong> ".json_encode($results, JSON_PRETTY_PRINT)."<br/>";
 			}
 			$logParams = [
 				'details' => json_encode($results, JSON_PRETTY_PRINT)
@@ -1568,7 +1592,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		$sleepTime = 60;
 		$errorList = [];
 		if ($this->deepLogging) {
-			$this->adminEmailMessage .= "Attempted to perform an export to $url.";
+            $emailData = $data;
+            unset($emailData['token']);
+			$this->adminEmailMessage .= "<strong>Attempted to perform an ".($data['action'] ?? "api request")." to $url.</strong><br/>
+            Sent the following data: ".json_encode($emailData)."<br/>";
 		}
 		while ($tries < 7) {
 			$output = curl_exec($ch);
@@ -1589,7 +1616,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 				sleep($sleepTime);
 				$sleepTime *= 2;
 			} else {
-				if ($errorNumber === 0) {
+				if ($errorNumber !== 0) {
 					$errorList[] = $errorNumber. ': ' .curl_strerror($errorNumber);
 				}
 				/**
@@ -1603,7 +1630,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		}
 
 		if (!empty($errorList)) {
-			$this->adminEmailMessage .= 'The following errors occurred: <ul><li>' .implode('</li><li>', $errorList). '</li></ul>';
+			$this->adminEmailMessage .= '<strong>The following errors occurred:</strong><ul><li>' .implode('</li><li>', $errorList). '</li></ul><br/>';
 		}
 		$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 		$headerSize = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
@@ -1971,11 +1998,12 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		}
 
 		if (empty($translation_matrix) or $csv_field_count < 2) {
-			"Couldn't parse uploaded CSV file into a valid translation matrix.";
+			return "Couldn't parse uploaded CSV file into a valid translation matrix.";
 		}
 
 		// save translations to appropriate setting key/index
 		$this->saveTranslations($translation_matrix, $validation['target_server_type'], $validation['target_server_index'], $validation['target_project_index']);
+		return "";
 	}
 
 	public function importTranslationsTable() {
@@ -1991,7 +2019,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 
 		$translation_matrix = [];
 		foreach (preg_split("/((\r?\n)|(\r\n?))/", $translations) as $line) {
-			$translation_matrix[] = str_getcsv(db_escape($line), ",", '"', "\\");
+			$translation_matrix[] = str_getcsv($this->framework->escape($line), ",", '"', "\\");
 			foreach ($translation_matrix as &$arr) {
 				foreach ($arr as $i => $name) {
 					$arr[$i] = strip_tags(label_decode(trim($name)));
@@ -2001,6 +2029,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 
 		// save translations to appropriate setting key/index
 		$this->saveTranslations($translation_matrix, $validation['target_server_type'], $validation['target_server_index'], $validation['target_project_index']);
+		return "";
 	}
 
 	private function validateImport() {
