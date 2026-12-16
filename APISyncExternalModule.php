@@ -644,7 +644,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		$syncNow = $this->getProjectSetting('sync-now');
 		$this->removeProjectSetting('sync-now');
 
-        if ($this->deepLogging) {
+        if ($this->deepLogging && $this->getImportProgress() !== null) {
             $this->adminEmailMessage .= "<strong>Checking on existing import progress:</strong><br/>
                 ".json_encode($this->getImportProgress())."<br/>";
         }
@@ -665,7 +665,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		}
 
 		try {
-            if ($this->deepLogging) {
+            if ($this->deepLogging && $progress->getCurrentServerUrl() != '') {
                 $this->adminEmailMessage .= "<strong>About to import next batch to ".$progress->getCurrentServerUrl().":</strong><br/>
                 ".json_encode($progress->getCurrentProject())."<br/>";
             }
