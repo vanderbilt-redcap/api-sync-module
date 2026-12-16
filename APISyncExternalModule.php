@@ -644,6 +644,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		$syncNow = $this->getProjectSetting('sync-now');
 		$this->removeProjectSetting('sync-now');
 
+        if ($this->deepLogging) {
+            $this->adminEmailMessage .= "<strong>Checking on existing import progress:</strong><br/>
+                ".json_encode($this->getImportProgress())."<br/>";
+        }
 		foreach ($servers as $server) {
 			if (
 				$syncNow
@@ -661,6 +665,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		}
 
 		try {
+            if ($this->deepLogging) {
+                $this->adminEmailMessage .= "<strong>About to import next batch to ".$progress->getCurrentServerUrl().":</strong><br/>
+                ".json_encode($progress->getCurrentProject())."<br/>";
+            }
 			$this->importNextBatch($progress);
 		} catch (Exception $e) {
 			$this->handleException($e);
@@ -947,8 +955,8 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		]);
         if ($this->deepLogging) {
             $logProject = $project;
-            unset($project['api-key']);
-            $this->adminEmailMessage .= "<strong>Project for this is ".json_encode($project)."</strong><br/>";
+            unset($logProject['api-key']);
+            $this->adminEmailMessage .= "<strong>Project for this is ".json_encode($logProject)."</strong><br/>";
         }
 		$response = $this->prepareData($project, $response, $recordIdFieldName);
 
