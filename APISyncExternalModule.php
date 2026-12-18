@@ -1991,7 +1991,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 						return "Invalid CSV file contents -- each row should contain the same amount of columns.";
 					}
 				}
-				$translation_matrix[] = strip_tags(label_decode($csv));
+                foreach ($csv as $index => $csvElement) {
+                    $csv[$index] = strip_tags(label_decode($csvElement));
+                }
+				$translation_matrix[] = $csv;
 			}
 		} else {
 			return "Couldn't open the uploaded file.";
