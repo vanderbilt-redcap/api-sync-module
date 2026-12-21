@@ -709,8 +709,11 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 
 		try {
             if ($this->deepLogging && $progress->getCurrentServerUrl() != '') {
+                $currentProject = $progress->getCurrentProject();
+                unset($currentProject['api-key']);
+
                 $this->adminEmailMessage .= "<strong>About to import next batch to ".$progress->getCurrentServerUrl().":</strong><br/>
-                ".json_encode($progress->getCurrentProject())."<br/>";
+                ".json_encode($currentProject)."<br/>";
             }
 			$this->importNextBatch($progress);
 		} catch (Exception $e) {
