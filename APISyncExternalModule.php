@@ -35,6 +35,11 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 	private $cachedSettings;
 	private $allFieldNames = [];
 	private $adminEmailMessage = "";
+    /**
+    * "Deep logging" was added so that the details of this module's processes can be
+    * emailed to anyone. This has become necessary with external clients who do not want
+    * to give us direct access to their system, so we cannot see what issues they have.
+    */
 	private $deepLogging = false;
 
 	public function cron($cronInfo) {
