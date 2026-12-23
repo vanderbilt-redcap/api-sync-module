@@ -42,6 +42,8 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		 * We know 2g is required to prevent exports from crashing on the SAMMC project.
 		 * This was set to 4g somewhat arbitrarily.  Hopefully that will cover many potential future use cases.
 		 */
+        ini_set('memory_limit', '4g');
+
 		$originalPid = $_GET['pid'] ?? null;
         //TODO Module log of current memory used, don't run if not enough memory
 
