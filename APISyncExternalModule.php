@@ -35,17 +35,18 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 	private $allFieldNames = [];
 	private $adminEmailMessage = "";
 	private $deepLogging = false;
+    private $memoryUsage = [];
 
 	public function cron($cronInfo) {
 		/**
 		 * We know 2g is required to prevent exports from crashing on the SAMMC project.
 		 * This was set to 4g somewhat arbitrarily.  Hopefully that will cover many potential future use cases.
 		 */
-		ini_set('memory_limit', '4g');
-
 		$originalPid = $_GET['pid'] ?? null;
+        //TODO Module log of current memory used, don't run if not enough memory
 
 		$cronName = $cronInfo['cron_name'];
+        $this->memoryUsage[] = "Memory at start of cron for $cronName: ".memory_get_usage();
 
 		foreach ($this->framework->getProjectsWithModuleEnabled() as $localProjectId) {
 			// This automatically associates all log statements with this project.
@@ -67,6 +68,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 
 		// Put the pid back the way it was before this cron job (likely doesn't matter, but wanted to be safe)
 		$_GET['pid'] = $originalPid;
+        $this->memoryUsage[] = "Cron is done: ".memory_get_usage();
+        $this->log("All memory for cron process", [
+            'details' => json_encode([$this->memoryUsage], JSON_PRETTY_PRINT)
+        ]);
 
 		return "The \"{$cronInfo['cron_description']}\" cron job completed successfully.";
 	}
@@ -286,6 +291,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		 * this alternative just to make sure.
 		 */
 
+        $this->memoryUsage[] = "Memory before export function: ".memory_get_usage();
 		$recordIdFieldName = $this->getRecordIdField();
 
 		$exportProgress = $this->getProjectSetting('export-progress');
@@ -306,6 +312,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			$allFieldsBatchBuilder = new BatchBuilder($this->getExportBatchSize());
 
 			$latestLogId = $this->getLatestLogId();
+            $this->memoryUsage[] = "Just before all record IDs memory: ".memory_get_usage();
 			$allRecordsIds = array_column(REDCap::getData(
 				$this->getProjectId(),
 				'json-array',
@@ -326,6 +333,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 				 */
 			), $recordIdFieldName);
 
+            $this->memoryUsage[] = "All record IDs are pulled memory: ".memory_get_usage();
 			$exportAllRecords = $this->getProjectSetting('export-all-records') === true;
 			if ($exportAllRecords) {
 				$this->removeProjectSetting('export-all-records');
@@ -337,7 +345,9 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 				$this->addBatchesSinceLastExport($specificFieldsBatchBuilder, $allFieldsBatchBuilder, $allRecordsIds);
 			}
 
+            $this->memoryUsage[] = "Added batches together memory: ".memory_get_usage();
 			$batches = $this->mergeBatches($specificFieldsBatchBuilder, $allFieldsBatchBuilder);
+            $this->memoryUsage[] = "After merge of batches memory".memory_get_usage();
 			if (empty($batches)) {
 				/**
 				 * No recent changes exist to sync.
@@ -365,6 +375,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		}
 
 		for ($i = 0; $i < count($batches); $i++) {
+            $this->memoryUsage[] = "Loop $i of batches memory: ".memory_get_usage();
 			if ($this->isCronRunningTooLong()) {
 				$remainingBatches = array_splice($batches, $i);
 
@@ -416,11 +427,13 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 					$dateShiftDates
 				);
 
+                $this->memoryUsage[] = "Update loop $i after get data memory".memory_get_usage();
 				$subBatchData = [];
 				$subBatchSize = 0;
 				$subBatchNumber = 1;
 				for ($rowIndex = 0; $rowIndex < count($data); $rowIndex++) {
 					$row = $data[$rowIndex];
+                    $this->memoryUsage[] = "Row loop $rowIndex before field loop memory: ".memory_get_usage();
 					foreach ($batch->getFields() as $field) {
 						if (
 							$field !== $recordIdFieldName
@@ -436,6 +449,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 						unset($row[$excludedFieldName]);
 					}
 
+                    $this->memoryUsage[] = "Row loop $rowIndex after field loops memory: ".memory_get_usage();
 					$rowSize = strlen(json_encode($row));
 
 					$spaceLeftInSubBatch = $maxSubBatchSize - $subBatchSize;
@@ -519,6 +533,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 	}
 
 	private function exportSubBatch($servers, $type, $data, $subBatchNumber, $subBatchSize) {
+        $this->memoryUsage[] = "Export sub batch start memory".memory_get_usage();
 		$subBatchSize = round($subBatchSize / 1024 / 1024, 1) . ' MB';
 		$recordIdFieldName = $this->getRecordIdField();
 
@@ -583,6 +598,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 				}
 			}
 		}
+        $this->memoryUsage[] = "Export sub batch ending memory".memory_get_usage();
 	}
 
 	public function isExportCancelled() {
