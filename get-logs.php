@@ -32,11 +32,11 @@ $rows = [];
 while ($row = $results->fetch_assoc()) {
 	$escapedRow = [];
 	foreach ($row as $key => $value) {
-		$escapedRow[$key] = htmlentities($value, ENT_QUOTES);
+		$escapedRow[$key] = $module->escape($value);
 	}
 
 	foreach ($allowedHtml as $s) {
-		$escapedRow['message'] = str_replace(htmlentities($s, ENT_QUOTES), $s, $escapedRow['message']);
+		$escapedRow['message'] = str_replace(htmlentities($s, ENT_QUOTES), html_entity_decode($s, ENT_QUOTES), $escapedRow['message']);
 	}
 
 	$rows[] = $escapedRow;

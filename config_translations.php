@@ -27,7 +27,7 @@ $import_servers = $module->getSubSettings('servers');
 function printTranslationsTable($translations, $type, $server_type) {
 	$row_count = count($translations);
 	if (!empty($row_count)) {
-		$column_count = count($translations[0]);
+		$column_count = is_array($translations[0]) ? count($translations[0]) : 1;
 	}
 	$col_name = "Destination";
 	$col2_name = "Source";

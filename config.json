@@ -92,6 +92,16 @@
       "repeatable": true
     },
     {
+      "key": "export-filter-logic-all",
+      "name": "<b>Filter Logic</b> - Used to limit which records are included in the sync.  This will include records in the same way that a report would that uses the same logic and displays only record IDs.  ALL events & instances are synced for matching records",
+      "type": "textarea"
+    },
+    {
+      "key": "export-background-process",
+      "name": "Perform exports as a background process on remote server. It may take longer, but be more reliable for large data sets.",
+      "type": "checkbox"
+    },
+    {
       "key": "export-servers",
       "name": "Export Destinations",
       "type": "sub_settings",
@@ -348,5 +358,8 @@
       "cron_max_run_time": "86400",
       "comment": "Imports are in a separate cron so that long running imports do not prevent real-time exports from occurring."
     }
+  ],
+  "auth-ajax-actions": [
+    "exportNowHTML"
   ]
 }

@@ -43,8 +43,8 @@
 
 	<?php
 	$start = (new DateTime())->sub(date_interval_create_from_date_string('7 days'))->format('Y-m-d');
-	$end = (new DateTime())->format('Y-m-d');
-	?>
+$end = (new DateTime())->format('Y-m-d');
+?>
 
 	<label>Start Date</label><input name='start' type='date' value='<?=$start?>'><br>
 	<label>End Date</label><input name='end' type='date' value='<?=$end?>'><br>
@@ -150,9 +150,9 @@
 
 							// Only allow retrying the last failed import.
 							if(row.failure && meta.row === 1){
-								var form = $('#api-sync-module-wrapper form.retry')
-								form.find('input[name=retry-log-id]').val(logId)
-								form.show()
+								var retryRow = $('#api-sync-module-wrapper .retry')
+                                retryRow.find('input[name=retry-log-id]').val(logId)
+                                retryRow.show()
 							}
 
 							return html

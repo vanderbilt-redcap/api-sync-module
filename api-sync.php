@@ -5,7 +5,8 @@
 <div id="api-sync-module-wrapper">
 	<?=$module->initializeJavascriptModuleObject()?>
 	<script>
-		ExternalModules.Vanderbilt.APISyncExternalModule.showDetails = function(logId){
+        const api_sync_module = <?=$module->getJavascriptModuleObjectName()?>;
+		api_sync_module.showDetails = function(logId){
 			var width = window.innerWidth - 100;
 			var height = window.innerHeight - 200;
 			$.get(<?=json_encode($module->getUrl('get-log-details.php') . '&log-id=')?> + logId, function(details){
@@ -14,7 +15,7 @@
 			})
 		}
 
-		ExternalModules.Vanderbilt.APISyncExternalModule.showSyncCancellationDetails = function(){
+		api_sync_module.showSyncCancellationDetails = function(){
 			var div = $('#api-sync-module-cancellation-details').clone()
 			div.show()
 
@@ -23,12 +24,12 @@
 			// Replace tabs with spaces for easy copy pasting into the mysql command line interface
 			pre.html(pre.html().replace(/\t/g, '    '))
 
-			ExternalModules.Vanderbilt.APISyncExternalModule.trimPreIndentation(pre[0])
+			api_sync_module.trimPreIndentation(pre[0])
 
 			simpleDialog(div, 'Sync Cancellation', null, 1000)
 		}
 
-		ExternalModules.Vanderbilt.APISyncExternalModule.trimPreIndentation = function(pre){
+		api_sync_module.trimPreIndentation = function(pre){
 			var content = pre.innerHTML
 			var firstNonWhitespaceIndex = content.search(/\S/)
 			var leadingWhitespace = content.substr(0, firstNonWhitespaceIndex)
@@ -41,6 +42,10 @@
 			margin-top: 20px;
 			margin-bottom: 50px;
 		}
+
+        #api-sync-module-wrapper table.top-button-container td:first-child{
+            width:150px;
+        }
 
 		#api-sync-module-wrapper .top-button-container button{
 			margin: 3px;
@@ -105,26 +110,20 @@
 
 	<div style="color: #800000;font-size: 16px;font-weight: bold;"><?=$module->getModuleName()?></div>
 
-	<div class="top-button-container">
-		<button class="api-sync-export-queued-button">Export Queued Records</button> - Exports recently added/updated/deleted records now.
-		<br>
-		<button class="api-sync-export-all-button">Export All Records</button> - Exports all existing records now.  No records will be removed.
-		<br>
-		<button class="api-sync-clear-export-queue-button">Clear Export Queue</button> - Unqueues any records currently queued for export.
-		<br>
-		<button class="api-sync-cancel-export-button">Cancel Export</button> - Cancels the active export.
-		<br>
-		<button class="api-sync-delete-request-content-logs">Delete Request Content Logs</button> - Deletes all logs created by the "Log request contents & responses" setting.
-		<?php
-		$module->renderSyncNowHtml();
-		?>
-	</div>
+	<table class="top-button-container">
+        <tr><td><button class="api-sync-export-queued-button">Export Queued Records</button></td><td>Exports recently added/updated/deleted records now.</td></tr>
+        <tr id="export-all-row"><?php echo $module->renderExportNowHtml(); ?></tr>
+        <tr><td><button class="api-sync-clear-export-queue-button">Clear Export Queue</button></td><td>Unqueues any records currently queued for export.</td></tr>
+        <tr><td><button class="api-sync-cancel-export-button">Cancel Export</button></td><td>Cancels the active export.</td></tr>
+        <tr><td><button class="api-sync-delete-request-content-logs">Delete Request Content Logs</button></td><td>Deletes all logs created by the "Log request contents & responses" setting.</td></tr>
+        <?php $module->renderSyncNowHtml(); ?>
+	</table>
 
 	<h5>Recent Log Entries</h5>
 	<p>(refresh the page to see the latest)</p>
 
 	<?php
-	$start = (new DateTime())->sub(date_interval_create_from_date_string('7 days'))->format('Y-m-d');
+    $start = (new DateTime())->sub(date_interval_create_from_date_string('7 days'))->format('Y-m-d');
 	$end = (new DateTime())->format('Y-m-d');
 	?>
 
@@ -140,8 +139,13 @@
 			allowOutsideClick: false
 		})
 
+        const exportAllRow = document.getElementById('export-all-row');
+        const sanitizer1 = new Sanitizer({
+            elements: ["td", "button"],
+        });
 		$(function(){
-			var ajaxRequest = function(args) {
+			async function ajaxRequest(args) {
+                args.caller.disabled = true;
 				if(args.successMessageSuffix === undefined){
 					args.successMessageSuffix = '  Check this page again after about a minute to see export progress logs.'
 				}
@@ -156,7 +160,7 @@
 				})
 
 				var startTime = Date.now()
-				$.post(args.url, { redcap_csrf_token: '<?= $module->getCSRFToken() ?>'}, function (response) {
+				await $.post(args.url, { redcap_csrf_token: '<?= $module->getCSRFToken() ?>'}, function (response) {
 					var millisPassed = Date.now() - startTime
 					var delay = 2000 - millisPassed
 					if (delay < 0) {
@@ -172,49 +176,75 @@
 							console.log('API Sync AJAX Response:', response)
 						}
 					}, delay)
-				})
+				}).done(function(response) {
+                    args.caller.disabled = false;
+                    return new Promise(async (resolve,reject) => {
+                        setTimeout(() => {
+                            resolve("https://example.com/");
+                        }, 200);
+                    });
+                });
 			}
 
 			$('.api-sync-export-queued-button').click(function(){
 				ajaxRequest({
+                    caller: this,
 					url: <?=json_encode($module->getUrl('export-now.php'))?>,
 					loadingMessage: 'Marking queued records for export now...',
 					successMessage: 'Queued records have been marked for export now.'
-				})
+				}).then(function () {
+                    replaceExportHTML();
+                });
 			})
 
 			$('.api-sync-export-all-button').click(function(){
 				ajaxRequest({
+                    caller: this,
 					url: <?=json_encode($module->getUrl('export-all-records-now.php'))?>,
 					loadingMessage: 'Queuing all records for export...',
 					successMessage: 'All records have been queued for export.'
-				})
+				}).then(function () {
+                    replaceExportHTML();
+                });
 			})
 
 			$('.api-sync-clear-export-queue-button').click(function(){
 				ajaxRequest({
+                    caller: this,
 					url: <?=json_encode($module->getUrl('clear-export-queue.php'))?>,
 					loadingMessage: 'Clearing export queue...',
 					successMessage: 'The export queue has been cleared!  Only records saved from this moment forward will be included in the next export.'
-				})
+				}).then(function () {
+                    replaceExportHTML();
+                });
 			})
 
 			$('.api-sync-cancel-export-button').click(function(){
 				ajaxRequest({
+                    caller: this,
 					url: <?=json_encode($module->getUrl('cancel-export.php'))?>,
 					loadingMessage: 'Cancelling the current export...',
 					successMessage: 'The current export has been cancelled and will stop after the current sub-batch finishes.'
-				})
+				}).then(function () {
+                    replaceExportHTML();
+                });
 			})
 
 			$('.api-sync-delete-request-content-logs').click(function(){
 				ajaxRequest({
+                    caller: this,
 					url: <?=json_encode($module->getUrl('delete-request-content-logs.php'))?>,
 					loadingMessage: 'Deleting request content logs...',
 					successMessage: 'Request content logs have been successfully deleted.',
 					successMessageSuffix: ''
 				})
 			})
+
+            function replaceExportHTML() {
+                api_sync_module.ajax('exportNowHTML',{}).then(function(response) {
+                    exportAllRow.setHTMLUnsafe(response,{});
+                });
+            }
 		})
 
 		$(function(){
@@ -263,14 +293,14 @@
 							var logId = row.log_id
 							
 							if(row.hasDetails){
-								html += "<button onclick='ExternalModules.Vanderbilt.APISyncExternalModule.showDetails(" + logId + ")'>Show Details</button>"
+								html += "<button onclick='api_sync_module.showDetails(" + logId + ")'>Show Details</button>"
 							}
 
 							// Only allow retrying the last failed import.
 							if(row.failure && meta.row === 1){
-								var form = $('#api-sync-module-wrapper form.retry')
-								form.find('input[name=retry-log-id]').val(logId)
-								form.show()
+								var retryRow = $('#api-sync-module-wrapper .retry')
+                                retryRow.find('input[name=retry-log-id]').val(logId)
+                                retryRow.show()
 							}
 
 							return html

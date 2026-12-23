@@ -24,6 +24,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 	public const EXPORT_CANCELLED_MESSAGE = 'Export cancelled.';
 
 	public const DATA_VALUES_MAX_LENGTH = (2 ^ 16) - 1;
+	public const RECORD_LOG_PREFIX = "last-record-log-";
 	/**
 	 * We semi-arbitrarily changed this from 7 to 8 days to make sure logs don't get
 	 * skipped on syncs that only run once a week (per the 'export-weekday' setting).
@@ -34,6 +35,11 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 	private $cachedSettings;
 	private $allFieldNames = [];
 	private $adminEmailMessage = "";
+    /**
+    * "Deep logging" was added so that the details of this module's processes can be
+    * emailed to anyone. This has become necessary with external clients who do not want
+    * to give us direct access to their system, so we cannot see what issues they have.
+    */
 	private $deepLogging = false;
 
 	public function cron($cronInfo) {
@@ -225,9 +231,8 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		return $this->allFieldNames[$pid];
 	}
 
-	private function addBatchesSinceLastExport($specificFieldsBatchBuilder, $allFieldsBatchBuilder, $recordIds) {
-		$recordIds = array_flip($recordIds);
-
+	private function addBatchesSinceLastExport($specificFieldsBatchBuilder, $allFieldsBatchBuilder, $recordIds, $filterLogic = "") {
+        $recordIds = array_flip($recordIds);
 		$lastExportedLogId = $this->getLastExportedLogId();
 		$result = $this->query("
 			select log_event_id, pk, event, data_values
@@ -257,6 +262,46 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			}
 
 			$batchBuilder->addEvent($row['log_event_id'], $recordId, $row['event'], $fields);
+		}
+        // This is an attempt to free up memory in crons with large data sets. Not yet proven to make a difference.
+		$result->free();
+
+		if ($filterLogic != "") {
+			foreach ($recordIds as $recordId) {
+				$lastRecordLogId = $this->getProjectSetting(self::RECORD_LOG_PREFIX.$recordId, $this->getProjectId());
+				if ($lastRecordLogId == "") {
+					$lastRecordLogId = 1;
+				}
+				$filterResult = $this->query(
+					"
+                    select log_event_id, event, data_values
+                    from " . $this->getLogTable() . "
+                    where
+                        event in ('INSERT', 'UPDATE', 'DELETE')
+                        and object_type = 'redcap_data'
+                        and project_id = ?
+                        and log_event_id <= ?
+                        and log_event_id >= ?
+                        and pk = ?
+                    order by log_event_id asc",
+					[
+						$this->getProjectId(),
+						$lastExportedLogId,
+						$lastRecordLogId,
+						$recordId
+					]
+				);
+				while ($row = $filterResult->fetch_assoc()) {
+					$fields = $this->getChangedFieldNamesForLogRow($row['data_values'], $this->getAllFieldNames());
+					if (empty($fields)) {
+						$batchBuilder = $allFieldsBatchBuilder;
+					} else {
+						$batchBuilder = $specificFieldsBatchBuilder;
+					}
+
+					$batchBuilder->addEvent($row['log_event_id'], $recordId, $row['event'], $fields);
+				}
+			}
 		}
 	}
 
@@ -306,25 +351,18 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			$allFieldsBatchBuilder = new BatchBuilder($this->getExportBatchSize());
 
 			$latestLogId = $this->getLatestLogId();
-			$allRecordsIds = array_column(REDCap::getData(
-				$this->getProjectId(),
-				'json-array',
-				null,
-				$recordIdFieldName,
-				null,
-				null,
-				false,
-				false,
-				false
-				/**
-				 * If ever try to add filter logic here again in the future,
-				 * remember a simple export filter logic feature is incompatible with incremental change detection.
-				 * During the periods when a record does not match filter logic, incremental changes for that record are ignored permanently
-				 * (regardless of whether the record matches the filter logic again in the future).
-				 * To work around this, we may need to store the last sync time of each individual record and use it to "catch up"
-				 * with past changes if/when unmatched records begin matching again (likely via a full sync of just those records).
-				 */
-			), $recordIdFieldName);
+			$filterLogic = $this->framework->escape($this->getCachedProjectSetting('export-filter-logic-all')) ?? "";
+
+			if (!$this->validateFilterLogic($filterLogic)) {
+				throw new Exception("Provided filter logic '$filterLogic' is not valid.");
+			}
+
+			$allRecordsIds = array_column(REDCap::getData([
+					'project_id' => $this->getProjectId(),
+				'return_format' => 'json-array',
+				'fields' => [$recordIdFieldName],
+				'filterLogic' => $filterLogic
+			]), $recordIdFieldName);
 
 			$exportAllRecords = $this->getProjectSetting('export-all-records') === true;
 			if ($exportAllRecords) {
@@ -334,7 +372,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 					$allFieldsBatchBuilder->addEvent($latestLogId, $recordId, 'UPDATE', []);
 				}
 			} else {
-				$this->addBatchesSinceLastExport($specificFieldsBatchBuilder, $allFieldsBatchBuilder, $allRecordsIds);
+				$this->addBatchesSinceLastExport($specificFieldsBatchBuilder, $allFieldsBatchBuilder, $allRecordsIds, $filterLogic);
 			}
 
 			$batches = $this->mergeBatches($specificFieldsBatchBuilder, $allFieldsBatchBuilder);
@@ -347,6 +385,9 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 				 * especially when the server is under heavy load.
 				 */
 				$this->setProjectSetting('last-exported-log-id', $latestLogId);
+				if ($filterLogic != "") {
+					$this->updateRecordLogs($allRecordsIds, $latestLogId);
+				}
 				return;
 			}
 		} else {
@@ -469,6 +510,9 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 			}
 
 			$this->setProjectSetting('last-exported-log-id', $lastLogId);
+			if ($filterLogic != "") {
+				$this->updateRecordLogs($recordIds, $lastLogId);
+			}
 			$this->log("Finished exporting {$type}s for $batchText");
 		}
 	}
@@ -544,6 +588,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 				if ($type === self::UPDATE) {
 					$prepped_data = $this->prepareData($project, $data, $recordIdFieldName);
 					$args['overwriteBehavior'] = 'overwrite';
+					$args['backgroundProcess'] = $this->getCachedProjectSetting("export-background-process");
 					$args['data'] = json_encode($prepped_data, JSON_PRETTY_PRINT);
 				} elseif ($type === self::DELETE) {
 					$recordIdPrefix = $project['export-record-id-prefix'];
@@ -653,9 +698,9 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 				$syncNow
 				||
 				$this->isTimeToRun(
-					$server['daily-record-import-minute'],
-					$server['daily-record-import-hour'],
-					$server['daily-record-import-weekday'],
+					($server['daily-record-import-minute'] ?? ""),
+					($server['daily-record-import-hour'] ?? ""),
+					($server['daily-record-import-weekday'] ?? ""),
 					$server
 				)
 			) {
@@ -666,8 +711,11 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 
 		try {
             if ($this->deepLogging && $progress->getCurrentServerUrl() != '') {
+                $currentProject = $progress->getCurrentProject();
+                unset($currentProject['api-key']);
+
                 $this->adminEmailMessage .= "<strong>About to import next batch to ".$progress->getCurrentServerUrl().":</strong><br/>
-                ".json_encode($progress->getCurrentProject())."<br/>";
+                ".json_encode($currentProject)."<br/>";
             }
 			$this->importNextBatch($progress);
 		} catch (Exception $e) {
@@ -879,7 +927,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 
 		if ($progress->getBatchIndex() === 0) {
 			$this->log("
-				<div>Exporting records from the remote project titled:</div>
+				<div>Importing records from the remote project titled:</div>
 				<div class='remote-project-title'>" . $this->getProjectTitle($url, $apiKey) . "</div>
 			");
 
@@ -947,7 +995,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		$batch = $batches[$batchIndex];
 		$batchText = "batch " . ($batchIndex + 1) . " of " . count($batches);
 
-		$this->log("Exporting $batchText");
+		$this->log("Importing $batchText");
 		$response = $this->apiRequest($url, $apiKey, [
 			'content' => 'record',
 			'format' => 'json',
@@ -1140,6 +1188,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 							"dataFormat" => "json-array",
 							"data" => [$uploadRow],
 							"overwriteBehavior" => "overwrite",
+							"backgroundProcess" => $this->getCachedProjectSetting("export-background-process"),
 							"skipFileUploadFields" => false      // must be set - REDCap's default is TRUE
 						];
 						$this->log("Uploading ".json_encode($params));
@@ -1704,6 +1753,19 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		return $this->getImportProgress() !== null;
 	}
 
+	public function renderExportNowHtml() {
+		$exportNow = $this->getProjectSetting('export-now');
+		$exportProgress = $this->getProjectSetting('export-progress');
+		$exporting = (!$this->isExportCancelled() && ($exportNow || $exportProgress !== null));
+
+		if ($exporting) {
+			$html = "<td><button class='api-sync-export-all-button' disabled>Export All Records</button></td><td>An export is already in progress. Let the current export finish or cancel it manually before attempting to export all records.</td>";
+		} else {
+			$html = "<td><button class='api-sync-export-all-button'>Export All Records</button></td><td>Exports all existing records now.  No records will be removed.</td>";
+		}
+		return $html;
+	}
+
 	public function renderSyncNowHtml() {
 		$syncNow = $this->getProjectSetting('sync-now');
 		$currentSyncMessage = null;
@@ -1716,19 +1778,25 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		if ($currentSyncMessage) {
 			?>
 			<p>
-				<?=$currentSyncMessage?>  <a href="<?=$this->getUrl('cancel-sync.php');?>">Click here</a> to cancel it.
+				<tr><td colspan=2><?=$currentSyncMessage?><a href="<?=$this->getUrl('cancel-sync.php');?>">Click here</a> to cancel it.</td></tr>
 			</p>
 			<?php
 		} else {
 			$syncNowUrl = $this->getUrl('sync-now.php');
 			?>
-			<form action="<?=$syncNowUrl?>" method="post">
-				<button>Import Now</button> - Imports from all sources now.
-			</form>
-			<form action="<?=$syncNowUrl?>" method="post" class="retry" style="display: none">
-				<button>Retry Failed Import</button> - Continues the last failed import where it left off.
-				<input type="hidden" name="retry-log-id">
-			</form>
+                <tr>
+                    <td><form action="<?=$syncNowUrl?>" method="post">
+                        <button>Import Now</button>
+                    </form></td>
+                    <td>Imports from all sources now.</td>
+                </tr>
+            <tr class="retry" style="display: none">
+                <td><form action="<?=$syncNowUrl?>" method="post">
+                    <button>Retry Failed Import</button>
+                    <input type="hidden" name="retry-log-id">
+                </form></td>
+                <td>Continues the last failed import where it left off.</td>
+            </tr>
 			<?php
 		}
 	}
@@ -1925,7 +1993,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		$uploaded_filepath = $_FILES['attach-file-1']['tmp_name'];
 		$translation_matrix = [];
 		if ($uploaded_csv = fopen($uploaded_filepath, 'r')) {
-			while ($csv = fgetcsv($uploaded_csv, null, ',', '"', '\\')) {
+			while ($csv = fgetcsv($uploaded_csv, null, ',', '"', "\\")) {
 				if (!$csv_field_count) {
 					$csv_field_count = count($csv);
 				} else {
@@ -1933,7 +2001,10 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 						return "Invalid CSV file contents -- each row should contain the same amount of columns.";
 					}
 				}
-				$translation_matrix[] = strip_tags(label_decode($csv));
+                foreach ($csv as $index => $csvElement) {
+                    $csv[$index] = strip_tags(label_decode($csvElement));
+                }
+				$translation_matrix[] = $csv;
 			}
 		} else {
 			return "Couldn't open the uploaded file.";
@@ -2094,5 +2165,25 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 
 	public function includeCss($path) {
 		echo '<link rel="stylesheet" href="' . $this->getUrl($path) . '">';
+	}
+
+	public function redcap_module_ajax($action, $payload) {
+		$result = "";
+		if ($action == "exportNowHTML") {
+			return $this->renderExportNowHtml();
+		}
+		return $result;
+	}
+
+	public function validateFilterLogic(string $logic) {
+		return \LogicTester::isValid($logic);
+	}
+
+	public function updateRecordLogs(array $recordIds, int $logId) {
+		if (!empty($recordIds)) {
+			foreach ($recordIds as $recordId) {
+				$this->setProjectSetting(self::RECORD_LOG_PREFIX.$recordId, $logId, $this->getProjectId());
+			}
+		}
 	}
 }
