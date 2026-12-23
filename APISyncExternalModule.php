@@ -70,7 +70,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 		$_GET['pid'] = $originalPid;
         $this->memoryUsage[] = "Cron is done: ".memory_get_usage();
         $this->log("All memory for cron process", [
-            'details' => json_encode([$this->memoryUsage], JSON_PRETTY_PRINT)
+            'api-sync-memory' => json_encode([$this->memoryUsage], JSON_PRETTY_PRINT)
         ]);
 
 		return "The \"{$cronInfo['cron_description']}\" cron job completed successfully.";
