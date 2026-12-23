@@ -263,6 +263,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 
 			$batchBuilder->addEvent($row['log_event_id'], $recordId, $row['event'], $fields);
 		}
+        // This is an attempt to free up memory in crons with large data sets. Not yet proven to make a difference.
 		$result->free();
 
 		if ($filterLogic != "") {
