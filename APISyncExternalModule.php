@@ -232,6 +232,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 	}
 
 	private function addBatchesSinceLastExport($specificFieldsBatchBuilder, $allFieldsBatchBuilder, $recordIds, $filterLogic = "") {
+        $recordIds = array_flip($recordIds);
 		$lastExportedLogId = $this->getLastExportedLogId();
 		$result = $this->query("
 			select log_event_id, pk, event, data_values
@@ -249,7 +250,7 @@ class APISyncExternalModule extends \ExternalModules\AbstractExternalModule
 
 		while ($row = $result->fetch_assoc()) {
 			$recordId = $row['pk'];
-			if (!in_array($recordId, $recordIds)) {
+			if (!isset($recordIds[$recordId])) {
 				continue;
 			}
 
